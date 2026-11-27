@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.idea/
+build/
+dist/
+*.spec
+data/*.tmp
+~$*
+# документы и материалы защиты в репозиторий не выкладываются, кроме скриншота для README
+docs/*
+!docs/screen.png
+защита/
+results.csv
