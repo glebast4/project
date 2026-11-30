@@ -85,11 +85,10 @@ def metrics(result, trades, capital=CAPITAL):
     }
 
 
-def compare(tickers, strategy_names, path=None, on_error=print):
+def compare(tickers, strategy_names, on_error=print):
     import data
     import strategies
 
-    path = path or data.ROOT / "results.csv"  #рядом с exe
     rows = []
     for ticker in tickers:
         try:
@@ -105,5 +104,5 @@ def compare(tickers, strategy_names, path=None, on_error=print):
     table = pd.DataFrame(rows)
     if not table.empty:
         table = table.round(2)
-        table.to_csv(path, index=False, encoding="utf-8-sig")
+        table.to_csv(data.ROOT / "results.csv", index=False, encoding="utf-8-sig")  #рядом с exe
     return table

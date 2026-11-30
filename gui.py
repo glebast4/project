@@ -35,9 +35,6 @@ NAMES = {
     "GMKN": "Норникель", "NVTK": "Новатэк", "VTBR": "ВТБ", "MGNT": "Магнит",
     "YDEX": "Яндекс", "MOEX": "Мосбиржа", "AAPL": "Apple", "MSFT": "Microsoft",
 }
-SHORT = {"Пересечение SMA": "SMA", "RSI": "RSI", "Полосы Боллинджера": "Боллинджер",
-         "MACD": "MACD", "Стохастик": "Стохастик", "Пробой канала": "Пробой канала",
-         "Купил и держи": "Купил и держи", "Адаптивная": "адаптивная"}
 PARAM_LABELS = {"fast": "быстрая", "slow": "медленная", "period": "период",
                 "low": "купить <", "high": "продать >", "width": "ширина σ",
                 "signal": "сигнальная", "entry": "вход, дн", "exit": "выход, дн",
@@ -275,18 +272,17 @@ class App:
         bar = ctk.CTkFrame(f, fg_color="transparent")
         bar.pack(fill="x", padx=10, pady=(8, 0))
         self.label(bar, "Стратегия", 11, c["muted"]).pack(side="left", padx=(0, 6))
-        names = [SHORT[s] for s in strategies.BASE]
         self.strategy_btn = ctk.CTkOptionMenu(
-            bar, values=names, command=self._on_strategy, width=150, corner_radius=4,
+            bar, values=strategies.BASE, command=self._on_strategy, width=185, corner_radius=4,
             fg_color=c["panel2"], button_color=c["panel2"], button_hover_color=c["border"],
             text_color=c["text"], dropdown_fg_color=c["panel"], dropdown_text_color=c["text"],
             font=ctk.CTkFont(FONT, 12))
         if self.mode_value == "Адаптивный":
             # в адаптивном режиме стратегию выбирает бот, список выключен
-            self.strategy_btn.set(SHORT[self.prev_strategy])
+            self.strategy_btn.set(self.prev_strategy)
             self.strategy_btn.configure(state="disabled")
         else:
-            self.strategy_btn.set(SHORT[self.strategy])
+            self.strategy_btn.set(self.strategy)
         self.strategy_btn.pack(side="left")
         Tooltip(self.strategy_btn, lambda: ABOUT[self.strategy])
         self.params_frame = ctk.CTkFrame(bar, fg_color="transparent")
@@ -533,11 +529,9 @@ class App:
                            border_color=self.c["accent"] if t == ticker else self.c["border"])
         self.load()
 
-    def _on_strategy(self, short):
-        for name in strategies.STRATEGIES:
-            if SHORT[name] == short:
-                self.strategy = name
-        self.strategy_btn.set(short)
+    def _on_strategy(self, name):
+        self.strategy = name
+        self.strategy_btn.set(name)
         self.params = dict(strategies.STRATEGIES[self.strategy][1])
         self.param_text = {}
         self._build_params()
@@ -553,7 +547,7 @@ class App:
         elif old == "Адаптивный" and value != "Адаптивный":
             self.strategy = self.prev_strategy
             self.strategy_btn.configure(state="normal")
-            self.strategy_btn.set(SHORT[self.strategy])
+            self.strategy_btn.set(self.strategy)
         else:
             self._refresh()
             return
@@ -708,7 +702,7 @@ class App:
             return f"Бот собирает историю: выбор с {self.params['lookback']}-го дня"
         if choice == "Деньги":
             return "Бот выбрал: сидеть в деньгах"
-        return f"Бот выбрал: {SHORT[choice]}"
+        return f"Бот выбрал: {choice}"
 
     def _result(self):
         r = self.df.iloc[: self.i + 1].copy()
@@ -717,11 +711,20 @@ class App:
 
     #рисовка
     def _refresh(self):
+        #обновить все окно на текущей свече
         if self.df is None:
             return
-        c, df, i, acc = self.c, self.df, self.i, self.acc
+        price = self.df["Close"].iloc[self.i]
+        self._refresh_header(price)
+        self._refresh_signal(price)
+        self._refresh_account(price)
+        self._refresh_journal()
+        self._draw()
+
+    def _refresh_header(self, price):
+        #строка акции сверху
+        c, df, i = self.c, self.df, self.i
         row = df.iloc[i]
-        price = row["Close"]
         prev = df["Close"].iloc[i - 1] if i > 0 else row["Open"]
         change = (price / prev - 1) * 100
         color = c["green"] if change >= 0 else c["red"]
@@ -731,7 +734,7 @@ class App:
         if self.strategy == "Адаптивная":
             self.h_name.configure(text=f"{NAMES[self.ticker]}, адаптивный режим")
         else:
-            self.h_name.configure(text=f"{NAMES[self.ticker]}, стратегия {SHORT[self.strategy]}")
+            self.h_name.configure(text=f"{NAMES[self.ticker]}, стратегия {self.strategy}")
         self.h_price.configure(text=money(price), text_color=color)
         self.h_stats["Изм. за день"].configure(text=f"{change:+.2f} %", text_color=color)
         self.h_stats["Открытие"].configure(text=money(row["Open"]))
@@ -740,6 +743,9 @@ class App:
         self.h_stats["Объём"].configure(text=f"{row['Volume']:,.0f}".replace(",", " "))
         self.h_stats["Дата"].configure(text=f"{df.index[i]:%d.%m.%Y}")
 
+    def _refresh_signal(self, price):
+        #режим бота, сигнал и размер ордера
+        c, df, i, acc = self.c, self.df, self.i, self.acc
         semi = self.mode_value == "Полуавто"
         if semi:
             self.mode_hint.configure(text="Бот подсказывает сделку и останавливается. "
@@ -756,10 +762,7 @@ class App:
             else:
                 self.mode_hint.configure(text="Бот торгует сам. BUY и SELL можно нажать вручную.")
             s = int(df["Signal"].iloc[i])
-            done = False
-            for t in acc.trades:
-                if t["Дата"] == df.index[i] and t["Кто"] == "Бот":
-                    done = True
+            done = any(t["Дата"] == df.index[i] and t["Кто"] == "Бот" for t in acc.trades)
             if s == 0:
                 hint = "сигнала нет"
             elif done:
@@ -779,7 +782,9 @@ class App:
             n = int(acc.cash // (price * (1 + acc.commission)))
             self.order_size.configure(text=f"Купить {n} шт. на {money(n * price)}")
 
-        #счет
+    def _refresh_account(self, price):
+        #счет справа
+        c, df, acc = self.c, self.df, self.acc
         eq = acc.equity(price)
         ret = (eq / backtest.CAPITAL - 1) * 100
         bh = (price / df["Close"].iloc[0] - 1) * 100
@@ -803,15 +808,15 @@ class App:
                                               text_color=c["red"] if dd < 0 else c["text"])
         self.info["Сделок"].configure(text=str(closed))
 
-        #история
+    def _refresh_journal(self):
+        #история сделок, новые сверху
         self.journal.delete(*self.journal.get_children())
-        for t in reversed(acc.trades):
+        for t in reversed(self.acc.trades):
             pnl = "" if t["Прибыль"] is None else f"{t['Прибыль']:+,.2f}".replace(",", " ")
             tag = "buy" if t["Действие"] == "Покупка" else "sell"
             self.journal.insert("", "end", tags=(tag,), values=(
                 f"{t['Дата']:%d.%m.%Y}", t["Действие"], money(t["Цена"]), t["Акций"],
                 money(t["Комиссия"]), pnl, t["Кто"]))
-        self._draw()
 
     def _draw(self):
         c, df, i = self.c, self.df, self.i
@@ -861,12 +866,9 @@ class App:
             plots.append(mpf.make_addplot(sells, ax=ax, type="scatter", marker="v",
                                           markersize=90, color=c["red"]))
 
-        if plots:
-            mpf.plot(w, ax=ax, volume=ax_vol, type="candle", addplot=plots, xrotation=0,
-                     datetime_format="%d.%m.%y", ylabel="", ylabel_lower="")
-        else:  # addplot=None mplfinance не принимает
-            mpf.plot(w, ax=ax, volume=ax_vol, type="candle", xrotation=0,
-                     datetime_format="%d.%m.%y", ylabel="", ylabel_lower="")
+        extra = {"addplot": plots} if plots else {}  #addplot=None mplfinance не принимает
+        mpf.plot(w, ax=ax, volume=ax_vol, type="candle", xrotation=0,
+                 datetime_format="%d.%m.%y", ylabel="", ylabel_lower="", **extra)
 
         #линия и метка текущей цены
         price = w["Close"].iloc[-1]

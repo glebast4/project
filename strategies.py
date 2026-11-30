@@ -1,6 +1,19 @@
 import numpy as np
 import pandas as pd
 
+
+def levels(buy, sell):
+    #сигнал по уровням: 1 где buy, -1 где sell, иначе 0
+    return np.select([buy, sell], [1, -1], 0)
+
+
+def crossing(fast, slow, start=0):
+    #сигнал по пересечению: 1 fast пересекла slow снизу вверх, -1 сверху вниз
+    above = (fast > slow).astype(float).where(slow.notna())  #nan, пока slow нет
+    above.iloc[:start] = np.nan  #первые start дней не берем
+    return above.diff().fillna(0).astype(int)
+
+
 def sma_cross(df, fast=10, slow=30):
     if not 0 < fast < slow:
         raise ValueError("Нужно 0 < быстрая SMA < медленная SMA")
@@ -8,9 +21,7 @@ def sma_cross(df, fast=10, slow=30):
     f = df["Close"].rolling(fast).mean()
     s = df["Close"].rolling(slow).mean()
     df[f"SMA{fast}"], df[f"SMA{slow}"] = f, s
-    above = (f > s).astype(float).where(s.notna())  #nan, sma нет
-    #1: быстрая пересекла медленную снизу вверх;-1 - сверху вниз
-    df["Signal"] = above.diff().fillna(0).astype(int)
+    df["Signal"] = crossing(f, s)
     return df
 
 def rsi(df, period=14, low=30, high=70):
@@ -22,7 +33,7 @@ def rsi(df, period=14, low=30, high=70):
     gain = delta.clip(lower=0).ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
     loss = (-delta.clip(upper=0)).ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
     df["RSI"] = 100 - 100 / (1 + gain / loss)  # loss = 0 даёт inf и RSI = 100
-    df["Signal"] = np.select([df["RSI"] < low, df["RSI"] > high], [1, -1], 0)
+    df["Signal"] = levels(df["RSI"] < low, df["RSI"] > high)
     return df
 
 def bollinger(df, period=20, width=2.0):
@@ -32,7 +43,7 @@ def bollinger(df, period=20, width=2.0):
     mid = df["Close"].rolling(period).mean()
     std = df["Close"].rolling(period).std()
     df["BB средняя"], df["BB верхняя"], df["BB нижняя"] = mid, mid + width * std, mid - width * std
-    df["Signal"] = np.select([df["Close"] < df["BB нижняя"], df["Close"] > mid], [1, -1], 0)
+    df["Signal"] = levels(df["Close"] < df["BB нижняя"], df["Close"] > mid)
     return df
 
 def macd(df, fast=12, slow=26, signal=9):
@@ -43,10 +54,7 @@ def macd(df, fast=12, slow=26, signal=9):
             - df["Close"].ewm(span=slow, adjust=False).mean())
     sig = line.ewm(span=signal, adjust=False).mean()
     df["MACD"], df["Сигнальная"] = line, sig
-    above = (line > sig).astype(float)
-    above.iloc[:slow] = np.nan  #ema не устаялась
-    #1: macd пересекла сигнальную линию снизу вверх; -1: сверху вниз
-    df["Signal"] = above.diff().fillna(0).astype(int)
+    df["Signal"] = crossing(line, sig, start=slow)  #пока ema не устоялась, сигналов нет
     return df
 
 def stochastic(df, period=14, low=20, high=80):
@@ -57,7 +65,7 @@ def stochastic(df, period=14, low=20, high=80):
     hi = df["High"].rolling(period).max()
     #где цена закрытия внутри диапазона последних period дней: 0 у минимума, 100 у максимума
     df["Стохастик"] = (df["Close"] - lo) / (hi - lo) * 100  #hi = lo nan, сигнала нет
-    df["Signal"] = np.select([df["Стохастик"] < low, df["Стохастик"] > high], [1, -1], 0)
+    df["Signal"] = levels(df["Стохастик"] < low, df["Стохастик"] > high)
     return df
 
 
@@ -68,15 +76,13 @@ def breakout(df, entry=20, exit=10):
     #канал по прошлым дням, без сегодняшней свечи, иначе цена не сможет его пробить
     df["Канал верх"] = df["High"].rolling(entry).max().shift(1)
     df["Канал низ"] = df["Low"].rolling(exit).min().shift(1)
-    df["Signal"] = np.select([df["Close"] > df["Канал верх"], df["Close"] < df["Канал низ"]],
-                             [1, -1], 0)
+    df["Signal"] = levels(df["Close"] > df["Канал верх"], df["Close"] < df["Канал низ"])
     return df
 
 
 def buy_hold(df):
     df = df.copy()
-    df["Signal"] = 0
-    df.iloc[0, df.columns.get_loc("Signal")] = 1
+    df["Signal"] = [1] + [0] * (len(df) - 1)  #купить в первый день
     return df
 
 
@@ -99,16 +105,14 @@ def adaptive(df, lookback=120, every=20):
         equity = result["Equity"]
         returns[name] = equity / equity.shift(lookback) - 1  #доход за последние lookback дней
         in_market[name] = result["Shares"] > 0
-    choice = []
+    choice, want = [], []  #want: 1, если выбранная стратегия сейчас держит акции
     current = "Деньги"
     for i in range(len(df)):
         if i >= lookback and (i - lookback) % every == 0:
             best = max(BASE, key=lambda name: returns[name].iloc[i])
             current = best if returns[best].iloc[i] > 0 else "Деньги"
         choice.append(current)
-    want = []  # 1 - выбранная стратегия сейчас держит акции
-    for i, name in enumerate(choice):
-        want.append(1 if name != "Деньги" and in_market[name].iloc[i] else 0)
+        want.append(int(current != "Деньги" and in_market[current].iloc[i]))
     want = pd.Series(want, index=df.index)
     df["Выбор"] = choice
     df["Signal"] = want.diff().fillna(want.iloc[0]).astype(int)

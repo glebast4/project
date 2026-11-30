@@ -22,7 +22,6 @@ MOEX_URL = ("https://iss.moex.com/iss/engines/stock/markets/shares/boards/TQBR/"
 
 def load(ticker):
     #инфа из кэша
-    ticker = ticker.strip().upper()
     path = DATA_DIR / f"{ticker}.csv"
     if path.exists():
         return pd.read_csv(path, index_col="Date", parse_dates=True)
