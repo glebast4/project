@@ -74,7 +74,8 @@ def _session(use_proxy=False):
 
 def _from_yahoo(ticker):
     import yfinance as yf  #usa
-    df = yf.download(ticker, start=START, end="2026-01-01", auto_adjust=False,
+    end = pd.Timestamp(END) + pd.Timedelta(days=1)  #yfinance не включает end, поэтому +1 день
+    df = yf.download(ticker, start=START, end=end.strftime("%Y-%m-%d"), auto_adjust=False,
                      multi_level_index=False, progress=False)
     df.index.name = "Date"
     return df[COLUMNS].astype(float)

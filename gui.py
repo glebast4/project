@@ -14,6 +14,7 @@ import requests
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.ticker import FuncFormatter
 
+import auth
 import backtest
 import data
 import strategies
@@ -144,10 +145,62 @@ class Tooltip:
 def money(v):
     return f"{v:,.2f}".replace(",", " ")
 
+#окно входа перед основным окном
+class LoginWindow:
+    def __init__(self, root, on_done):
+        c = THEMES["Тёмная"]
+        ctk.set_appearance_mode("dark")
+        root.title("Биржевой робот: вход")
+        root.configure(fg_color=c["bg"])
+        self.on_done = on_done
+        self.box = ctk.CTkFrame(root, fg_color=c["panel"], corner_radius=6, border_width=1,
+                                border_color=c["border"])
+        self.box.place(relx=0.5, rely=0.5, anchor="center")
+        font = ctk.CTkFont(FONT, 13)
+        ctk.CTkLabel(self.box, text="Вход в программу", font=ctk.CTkFont(FONT, 18, "bold"),
+                     text_color=c["text"]).pack(padx=40, pady=(24, 4))
+        ctk.CTkLabel(self.box, text="Введите логин и пароль. Новый пользователь: "
+                     "придумайте их и нажмите «Зарегистрироваться».", font=ctk.CTkFont(FONT, 11),
+                     text_color=c["muted"], wraplength=300).pack(padx=40, pady=(0, 14))
+        self.login = ctk.CTkEntry(self.box, placeholder_text="логин", width=300, height=34,
+                                  font=font)
+        self.login.pack(padx=40, pady=4)
+        self.password = ctk.CTkEntry(self.box, placeholder_text="пароль", show="*", width=300,
+                                     height=34, font=font)
+        self.password.pack(padx=40, pady=4)
+        row = ctk.CTkFrame(self.box, fg_color="transparent")
+        row.pack(padx=40, pady=(12, 4))
+        ctk.CTkButton(row, text="Войти", width=145, height=34, font=font, fg_color=c["accent"],
+                      command=self.sign_in).pack(side="left", padx=(0, 10))
+        ctk.CTkButton(row, text="Зарегистрироваться", width=145, height=34, font=font,
+                      fg_color=c["panel2"], hover_color=c["border"], text_color=c["text"],
+                      command=self.register).pack(side="left")
+        #сообщения внизу окна, как в методичке
+        self.message = ctk.CTkLabel(self.box, text="", font=ctk.CTkFont(FONT, 12),
+                                    text_color=c["red"], wraplength=300)
+        self.message.pack(padx=40, pady=(6, 20))
+        root.bind("<Return>", lambda e: self.sign_in())
+        self.login.focus()
+
+    def sign_in(self):
+        self._finish(*auth.sign_in(self.login.get().strip(), self.password.get()))
+
+    def register(self):
+        self._finish(*auth.register(self.login.get().strip(), self.password.get()))
+
+    def _finish(self, ok, text):
+        self.message.configure(text=text)
+        if ok:
+            user = self.login.get().strip()
+            self.box.master.unbind("<Return>")
+            self.box.destroy()
+            self.on_done(user)
+
+
 class App:
-    def __init__(self, root):
+    def __init__(self, root, user=None):
         self.root = root
-        root.title("Биржевой робот")
+        root.title(f"Биржевой робот ({user})" if user else "Биржевой робот")
         root.report_callback_exception = lambda *exc: self._error(exc[1])
 
         self.theme = "Тёмная"
@@ -943,5 +996,7 @@ def run():
     root = ctk.CTk()
     root.geometry("1500x900")
     root.minsize(1250, 800)
-    App(root)
+    #ошибки в окне входа показываем окном, у exe нет консоли (App потом ставит свой обработчик)
+    root.report_callback_exception = lambda *e: messagebox.showerror("Ошибка", str(e[1]), parent=root)
+    LoginWindow(root, lambda user: App(root, user))
     root.mainloop()
