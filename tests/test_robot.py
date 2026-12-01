@@ -143,6 +143,10 @@ def test_load_reads_csv_from_data_folder(monkeypatch, tmp_path):
     assert list(df["Close"]) == [1.0, 2.0, 3.0] and list(df.columns) == data.COLUMNS
     with pytest.raises(ValueError, match="положите GAZP.csv в папку data"):
         data.load("GAZP")
+    for text in ["", "Date;Open;High;Low;Close;Volume\n2024-01-01;1;1;1;1;1\n"]:
+        (tmp_path / "LKOH.csv").write_text(text, encoding="utf-8")
+        with pytest.raises(ValueError, match="LKOH.csv испорчен"):
+            data.load("LKOH")
 
 
 def test_max_drawdown():

@@ -1,4 +1,4 @@
-#регистрация и вход, логины и пароли хранятся в users.txt зашифрованными шифром виженера
+#регистрация и вход, юзеры в users.txt шифром виженера
 import string
 
 import data
@@ -9,7 +9,7 @@ KEY = "Birzha2025"
 
 
 def shift(text, key, sign):
-    #каждый символ сдвигается по алфавиту на номер очередной буквы ключа: sign=1 вперед, -1 назад
+    #сдвиг символа на букву ключа, sign 1 вперед -1 назад
     out = []
     for i, ch in enumerate(text):
         k = ALPHABET.index(key[i % len(key)])
@@ -26,7 +26,7 @@ def decrypt(text, key=KEY):
 
 
 def check(login, password):
-    #текст ошибки или None, если все ок
+    #ошибка или none
     if not login or not password:
         return "Введите логин и пароль"
     if not 3 <= len(login) <= 20:
@@ -34,20 +34,21 @@ def check(login, password):
     if len(password) < 6:
         return "Пароль: не меньше 6 символов"
     if any(ch not in ALPHABET for ch in login + password):
-        return "Логин и пароль: только буквы и цифры"
+        return "Логин и пароль: только русские и латинские буквы и цифры"
     return None
 
 
 def read_users():
-    #словарь логин -> пароль, расшифрованный из файла
+    #логин -> пароль из файла
     users = {}
     if USERS.exists():
-        for line in USERS.read_text(encoding="utf-8").splitlines():
+        for line in USERS.read_text(encoding="utf-8-sig").splitlines():  #sig: блокнот пишет bom
             if line.strip():
-                if len(line.split()) != 2:
+                try:
+                    login, password = line.split()
+                    users[decrypt(login)] = decrypt(password)
+                except ValueError:  #не две части или чужой символ
                     raise ValueError(f"Файл {USERS.name} испорчен, строка: {line}")
-                login, password = line.split()
-                users[decrypt(login)] = decrypt(password)
     return users
 
 
@@ -57,7 +58,7 @@ def register(login, password):
     if error:
         return False, error
     if login in read_users():
-        return False, "Такой логин уже есть, нажмите «Войти»"
+        return False, "Такой логин уже есть, нажмите «Назад ко входу»"
     with open(USERS, "a", encoding="utf-8") as f:
         f.write(f"{encrypt(login)} {encrypt(password)}\n")
     return True, f"Вы зарегистрировались, {login}"

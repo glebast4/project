@@ -10,10 +10,17 @@ def main():
         import backtest
         import data
         import strategies
-        table = backtest.compare(data.TICKERS, list(strategies.STRATEGIES))
+        errors = []
+        table = backtest.compare(data.TICKERS, list(strategies.STRATEGIES), on_error=errors.append)
+        for e in errors:
+            print(e)
+        if table.empty:
+            print("Нет данных ни по одной акции")
+            return
         with pd.option_context("display.width", 200, "display.max_columns", 20):
             print(table.to_string(index=False))
-        print("\nСохранено в results.csv")
+        if not any(e.startswith("results.csv") for e in errors):
+            print("\nСохранено в results.csv")
     else:
         import gui
         gui.run()

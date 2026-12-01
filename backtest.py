@@ -3,7 +3,7 @@ import math
 
 import pandas as pd
 
-COMMISSION = 0.001  # 0,1 % от суммы сделки
+COMMISSION = 0.001  #0,1% от сделки
 CAPITAL = 100_000.0
 
 
@@ -104,5 +104,8 @@ def compare(tickers, strategy_names, on_error=print):
     table = pd.DataFrame(rows)
     if not table.empty:
         table = table.round(2)
-        table.to_csv(data.ROOT / "results.csv", index=False, encoding="utf-8-sig")  #рядом с exe
+        try:
+            table.to_csv(data.ROOT / "results.csv", index=False, encoding="utf-8-sig")  #рядом с exe
+        except OSError:  #открыт в экселе
+            on_error("results.csv не сохранён: закройте его в другой программе")
     return table

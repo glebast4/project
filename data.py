@@ -17,4 +17,10 @@ def load(ticker):
     path = DATA_DIR / f"{ticker}.csv"
     if not path.exists():
         raise ValueError(f"Нет файла с ценами {ticker}: положите {ticker}.csv в папку data")
-    return pd.read_csv(path, index_col="Date", parse_dates=True)
+    try:
+        df = pd.read_csv(path, index_col="Date", parse_dates=True)[COLUMNS]
+    except (ValueError, KeyError):  #пустой файл или не те столбцы
+        df = None
+    if df is None or df.empty:
+        raise ValueError(f"Файл {ticker}.csv испорчен: нужны столбцы Date, " + ", ".join(COLUMNS))
+    return df

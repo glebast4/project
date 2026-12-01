@@ -25,7 +25,7 @@ def pump(root, until, seconds=60):
 
 
 def semi_stopped_on_signal(monkeypatch):
-    #окно в «Полуавто», бот дошел до первого сигнала покупки и ждет
+    #полуавто, бот ждет на первом buy
     prices = list(range(60, 30, -1)) + list(range(30, 90)) + list(range(90, 40, -1))
     monkeypatch.setattr(gui.data, "load", lambda ticker: candles(prices))
     errors = []
@@ -52,7 +52,7 @@ def test_mode_switch_cancels_auto_resume(monkeypatch):
         app.mode.set("Авто")
         app._on_mode("Авто")
         app.manual("buy")
-        assert app.acc.shares > 0 and not app.running  #в «Авто» ручная сделка не запускает прокрутку
+        assert app.acc.shares > 0 and not app.running  #в авто дальше не едет
         assert errors == []
     finally:
         root.destroy()
@@ -68,7 +68,7 @@ def test_semi_auto_pauses_and_manual_orders(monkeypatch):
         assert app.status.cget("text").startswith("Бот предлагает сделку")
         assert app.start_btn.cget("text") == "Продолжить"
 
-        app.manual("buy")  #последовал сигналу: прокрутка пошла дальше сама
+        app.manual("buy")  #сделал как бот сказал, едет дальше
         assert app.acc.shares > 0 and app.acc.trades[-1]["Кто"] == "Вы"
         assert app.running and app.i == first_buy + 1
         assert app.start_btn.cget("text") == "Старт"
@@ -76,7 +76,7 @@ def test_semi_auto_pauses_and_manual_orders(monkeypatch):
         assert app.start_btn.cget("text") == "Продолжить"
         app.manual("buy")
         assert app.status.cget("text") == "Позиция уже открыта: покупка идёт на все деньги"
-        assert not app.running  #отказ и ручная сделка без сигнала прокрутку не запускают
+        assert not app.running  #без сигнала не едет
         app.step()
         app.manual("sell")
         assert app.acc.shares == 0 and len(app.acc.trades) == 2
@@ -84,6 +84,35 @@ def test_semi_auto_pauses_and_manual_orders(monkeypatch):
         assert app.status.cget("text") == "Нет акций для продажи"
 
         assert errors == []
+    finally:
+        root.destroy()
+
+
+def test_semi_signal_on_current_bar_and_end(monkeypatch):
+    monkeypatch.setattr(gui.data, "load", lambda ticker: candles(range(100, 200)))
+    errors = []
+    monkeypatch.setattr(gui.messagebox, "showerror", lambda *a, **k: errors.append(a))
+    try:
+        root = gui.ctk.CTk()
+    except tk.TclError:
+        pytest.skip("нет экрана для окна")
+    root.withdraw()
+    try:
+        app = gui.App(root)
+        pump(root, lambda: app.df is not None)
+        app.mode.set("Полуавто")
+        app._on_mode("Полуавто")
+        app._on_strategy("Купил и держи")
+        app.start()
+        assert app.waiting and app.i == 0 and not app.running  #buy на первой свече не проскочил
+        app.manual("buy")
+        app.pause()
+        assert app.acc.shares > 0
+        while app.step():
+            pass
+        app.manual("buy")
+        assert app.status.cget("text") == "История закончилась, сделки больше не принимаются"
+        assert app.acc.shares == 0 and errors == []
     finally:
         root.destroy()
 
@@ -109,7 +138,7 @@ def test_apply_button_next_to_strategy_and_tooltip(monkeypatch):
         app._on_strategy("MACD")
         pump(root, lambda: "MACD" in app.df)
         app.step()
-        root.update()  #раскладка полей появляется только после перерисовки окна
+        root.update()  #поля появляются только после update
         assert app.params_frame.winfo_ismapped() and len(app.param_vars) == 3
         assert app.params_frame.winfo_x() < app.apply_btn.winfo_x()
 

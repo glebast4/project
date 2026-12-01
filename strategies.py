@@ -3,12 +3,12 @@ import pandas as pd
 
 
 def levels(buy, sell):
-    #сигнал по уровням: 1 где buy, -1 где sell, иначе 0
+    #уровни: 1 buy, -1 sell, иначе 0
     return np.select([buy, sell], [1, -1], 0)
 
 
 def crossing(fast, slow, start=0):
-    #сигнал по пересечению: 1 fast пересекла slow снизу вверх, -1 сверху вниз
+    #пересечение: 1 fast снизу вверх, -1 сверху вниз
     above = (fast > slow).astype(float).where(slow.notna())  #nan, пока slow нет
     above.iloc[:start] = np.nan  #первые start дней не берем
     return above.diff().fillna(0).astype(int)
@@ -32,7 +32,7 @@ def rsi(df, period=14, low=30, high=70):
     #сглаживание уайлдера
     gain = delta.clip(lower=0).ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
     loss = (-delta.clip(upper=0)).ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
-    df["RSI"] = 100 - 100 / (1 + gain / loss)  # loss = 0 даёт inf и RSI = 100
+    df["RSI"] = 100 - 100 / (1 + gain / loss)  #при loss 0 будет inf, rsi 100
     df["Signal"] = levels(df["RSI"] < low, df["RSI"] > high)
     return df
 
@@ -63,7 +63,7 @@ def stochastic(df, period=14, low=20, high=80):
     df = df.copy()
     lo = df["Low"].rolling(period).min()
     hi = df["High"].rolling(period).max()
-    #где цена закрытия внутри диапазона последних period дней: 0 у минимума, 100 у максимума
+    #где close между мин и макс за period дней, от 0 до 100
     df["Стохастик"] = (df["Close"] - lo) / (hi - lo) * 100  #hi = lo nan, сигнала нет
     df["Signal"] = levels(df["Стохастик"] < low, df["Стохастик"] > high)
     return df
@@ -73,7 +73,7 @@ def breakout(df, entry=20, exit=10):
     if entry < 2 or exit < 2:
         raise ValueError("Нужно окно входа и выхода >= 2 дней")
     df = df.copy()
-    #канал по прошлым дням, без сегодняшней свечи, иначе цена не сможет его пробить
+    #канал без сегодняшней свечи, иначе цена его не пробьет
     df["Канал верх"] = df["High"].rolling(entry).max().shift(1)
     df["Канал низ"] = df["Low"].rolling(exit).min().shift(1)
     df["Signal"] = levels(df["Close"] > df["Канал верх"], df["Close"] < df["Канал низ"])
@@ -87,14 +87,9 @@ def buy_hold(df):
 
 
 def adaptive(df, lookback=120, every=20):
-    """
-    бот сам выбирает страту
-    раз в every дней смотрит какая из простых стратегий (список base) заработала больше всех
-    за последние lookback дней и дальше повторяет ее позицию (в акциях или в деньгах)
-    если у всех доход за это время отрицательный, бот сидит в деньгах
-    используются только прошлые цены будущее не подсматривается
-    """
-    import backtest  #backtest сам импортирует strategies
+    #бот сам выбирает страту: раз в every дней берет из base лучшую за lookback дней и повторяет ее
+    #если у всех минус сидит в деньгах, будущее не смотрит
+    import backtest  #иначе циклический импорт
 
     if lookback < 20 or every < 1:
         raise ValueError("Нужно окно >= 20 дней и пересмотр >= 1 дня")
@@ -105,7 +100,7 @@ def adaptive(df, lookback=120, every=20):
         equity = result["Equity"]
         returns[name] = equity / equity.shift(lookback) - 1  #доход за последние lookback дней
         in_market[name] = result["Shares"] > 0
-    choice, want = [], []  #want: 1, если выбранная стратегия сейчас держит акции
+    choice, want = [], []  #want 1 если страта в акциях
     current = "Деньги"
     for i in range(len(df)):
         if i >= lookback and (i - lookback) % every == 0:

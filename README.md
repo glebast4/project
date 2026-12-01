@@ -70,7 +70,8 @@ py -3.12 -m venv .venv
 - `tests/` тесты
 
 Чтобы добавить стратегию, пишешь функцию в `strategies.py`, добавляешь ее в словарь
-`STRATEGIES`, а в `gui.py` подсказку в `ABOUT`.
+`STRATEGIES`, а в `gui.py` подсказку в `ABOUT` (если у нее новые параметры, то еще подписи
+в `PARAM_LABELS` и `PARAM_HINTS`).
 
 ## Что получилось
 

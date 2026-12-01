@@ -5,7 +5,7 @@ from tkinter import messagebox, ttk
 
 import customtkinter as ctk
 import matplotlib
-matplotlib.use("TkAgg")
+matplotlib.use("Agg")  #с TkAgg pyplot заводит второй tk и сравнение падает
 import matplotlib.pyplot as plt
 import mplfinance as mpf
 import numpy as np
@@ -104,7 +104,7 @@ def chart_style(c):
 #подсказки
 class Tooltip:
     def __init__(self, widget, text):
-        self.widget, self.text = widget, text  # строка или ф-ия без арг
+        self.widget, self.text = widget, text  #строка или ф-ия без арг
         self.tip = None
         self.job = None
         widget.bind("<Enter>", self._schedule, add="+")
@@ -144,23 +144,23 @@ class Tooltip:
 def money(v):
     return f"{v:,.2f}".replace(",", " ")
 
-#окно входа перед основным окном
+#окно входа
 class LoginWindow:
     def __init__(self, root, on_done):
         c = THEMES["Тёмная"]
         ctk.set_appearance_mode("dark")
-        root.title("Биржевой робот: вход")
         root.configure(fg_color=c["bg"])
         self.on_done = on_done
         self.box = ctk.CTkFrame(root, fg_color=c["panel"], corner_radius=6, border_width=1,
                                 border_color=c["border"])
         self.box.place(relx=0.5, rely=0.5, anchor="center")
         font = ctk.CTkFont(FONT, 13)
-        ctk.CTkLabel(self.box, text="Вход в программу", font=ctk.CTkFont(FONT, 18, "bold"),
-                     text_color=c["text"]).pack(padx=40, pady=(24, 4))
-        ctk.CTkLabel(self.box, text="Введите логин и пароль. Новый пользователь: "
-                     "придумайте их и нажмите «Зарегистрироваться».", font=ctk.CTkFont(FONT, 11),
-                     text_color=c["muted"], wraplength=300).pack(padx=40, pady=(0, 14))
+        self.title = ctk.CTkLabel(self.box, text="", font=ctk.CTkFont(FONT, 18, "bold"),
+                                  text_color=c["text"])
+        self.title.pack(padx=40, pady=(24, 4))
+        self.hint = ctk.CTkLabel(self.box, text="", font=ctk.CTkFont(FONT, 11),
+                                 text_color=c["muted"], wraplength=300)
+        self.hint.pack(padx=40, pady=(0, 14))
         self.login = ctk.CTkEntry(self.box, placeholder_text="логин", width=300, height=34,
                                   font=font)
         self.login.pack(padx=40, pady=4)
@@ -169,17 +169,36 @@ class LoginWindow:
         self.password.pack(padx=40, pady=4)
         row = ctk.CTkFrame(self.box, fg_color="transparent")
         row.pack(padx=40, pady=(12, 4))
-        ctk.CTkButton(row, text="Войти", width=145, height=34, font=font, fg_color=c["accent"],
-                      command=self.sign_in).pack(side="left", padx=(0, 10))
-        ctk.CTkButton(row, text="Зарегистрироваться", width=145, height=34, font=font,
-                      fg_color=c["panel2"], hover_color=c["border"], text_color=c["text"],
-                      command=self.register).pack(side="left")
-        #сообщения внизу окна, как в методичке
+        self.main_btn = ctk.CTkButton(row, width=145, height=34, font=font, fg_color=c["accent"])
+        self.main_btn.pack(side="left", padx=(0, 10))
+        self.other_btn = ctk.CTkButton(row, width=145, height=34, font=font, fg_color=c["panel2"],
+                                       hover_color=c["border"], text_color=c["text"])
+        self.other_btn.pack(side="left")
+        #сообщения внизу как в методичке
         self.message = ctk.CTkLabel(self.box, text="", font=ctk.CTkFont(FONT, 12),
                                     text_color=c["red"], wraplength=300)
         self.message.pack(padx=40, pady=(6, 20))
-        root.bind("<Return>", lambda e: self.sign_in())
+        root.bind("<Return>", lambda e: self.main_btn.invoke())  #enter жмет главную кнопку
+        self.set_mode(False)
         self.login.focus()
+
+    def set_mode(self, registering):
+        #вход или регистрация
+        self.message.configure(text="")
+        self.password.delete(0, "end")  #пароль не переносим
+        self.box.master.title("Биржевой робот: регистрация" if registering else "Биржевой робот: вход")
+        if registering:
+            self.title.configure(text="Регистрация")
+            self.hint.configure(text="Придумайте логин от 3 до 20 символов и пароль не короче 6. "
+                                     "Только русские и латинские буквы и цифры.")
+            self.main_btn.configure(text="Зарегистрироваться", command=self.register)
+            self.other_btn.configure(text="Назад ко входу", command=lambda: self.set_mode(False))
+        else:
+            self.title.configure(text="Вход в программу")
+            self.hint.configure(text="Введите логин и пароль. Нет аккаунта? Нажмите "
+                                     "«Зарегистрироваться».")
+            self.main_btn.configure(text="Войти", command=self.sign_in)
+            self.other_btn.configure(text="Зарегистрироваться", command=lambda: self.set_mode(True))
 
     def sign_in(self):
         self._finish(*auth.sign_in(self.login.get().strip(), self.password.get()))
@@ -206,25 +225,25 @@ class App:
         self.c = THEMES[self.theme]
         self.ticker = data.TICKERS[0]
         self.strategy = "Пересечение SMA"
-        self.prev_strategy = self.strategy  # куда вернуться после адаптивного режима
+        self.prev_strategy = self.strategy  #куда вернуться после адаптивного
         self.params = dict(strategies.STRATEGIES[self.strategy][1])
         self.param_text = {}
         self.mode_value = "Авто"
         self.delay_value = 200
-        self.window = 60          #сколько свечей видно на графике
-        self.df = None            #таблица свечей с сигналами
-        self.acc = None           #счет
-        self.i = 0                #номер текущей свечи
-        self.equity = []          #капитал на каждой пройденной свече
-        self.last_table = None    #последняя таблица сравнения
+        self.window = 60  #свечей на графике
+        self.df = None  #свечи с сигналами
+        self.acc = None  #счет
+        self.i = 0  #текущая свеча
+        self.equity = []  #капитал по свечам
+        self.last_table = None  #последнее сравнение
         self.status_text = ""
         self.running = False
-        self.waiting = False      #бот в полуавто остановился на сигнале и ждет решения
+        self.waiting = False  #полуавто ждет решения на сигнале
         self.job = None
         self.jobs = queue.Queue()
 
         self._build()
-        self._update_cards()  #изменение цены за период на плитках, считается один раз
+        self._update_cards()  #плитки считаем один раз
         self.root.after(100, self._poll)
         self.root.after(200, self.load)
 
@@ -332,7 +351,7 @@ class App:
             text_color=c["text"], dropdown_fg_color=c["panel"], dropdown_text_color=c["text"],
             font=ctk.CTkFont(FONT, 12))
         if self.mode_value == "Адаптивный":
-            # в адаптивном режиме стратегию выбирает бот, список выключен
+            #в адаптивном страту выбирает бот
             self.strategy_btn.set(self.prev_strategy)
             self.strategy_btn.configure(state="disabled")
         else:
@@ -370,7 +389,7 @@ class App:
         self.delay_label.pack(side="left", padx=6)
 
         self.fig = mpf.figure(style=chart_style(c), figsize=(9, 5))
-        plt.close(self.fig)  # mpf.figure создаёт окно pyplot, без close программа не закроется
+        plt.close(self.fig)  #иначе рисунки копятся в pyplot
         self.canvas = FigureCanvasTkAgg(self.fig, master=f)
         self.canvas.get_tk_widget().configure(bg=c["panel"], highlightthickness=0)
         self.canvas.get_tk_widget().pack(fill="both", expand=True, padx=6, pady=(0, 6))
@@ -392,7 +411,7 @@ class App:
             text_color=c["text"], font=ctk.CTkFont(FONT, 12))
         self.mode.set(self.mode_value)
         self.mode.pack(fill="x", padx=14)
-        # у CTkSegmentedButton нет bind, поэтому подсказка вешается на каждую его кнопку
+        #у CTkSegmentedButton нет bind, вешаем на кнопки
         for value, button in self.mode._buttons_dict.items():
             Tooltip(button, MODE_HINTS[value])
         self.mode_hint = self.label(f, "", 10, c["muted"], wraplength=260, justify="left")
@@ -532,7 +551,7 @@ class App:
     def set_theme(self, theme):
         self.pause()
         self.delay_value = int(self.delay.get())
-        self.param_text = {}  # что было введено в поля, чтобы не потерять
+        self.param_text = {}  #что ввели в поля
         for key, var in self.param_vars.items():
             self.param_text[key] = var.get()
         self.theme = theme
@@ -577,7 +596,7 @@ class App:
 
     def select_ticker(self, ticker):
         if not self.load(ticker):
-            return  #файла нет: остаемся на прежней акции
+            return  #файла нет, остаемся на старой акции
         for t, (card, _) in self.cards.items():
             card.configure(fg_color=self.c["panel2"] if t == ticker else self.c["panel"],
                            border_color=self.c["accent"] if t == ticker else self.c["border"])
@@ -591,7 +610,7 @@ class App:
         self.load()
 
     def _on_mode(self, value):
-        self.waiting = False  #сменил режим: ручная сделка больше не продолжает прокрутку
+        self.waiting = False  #сменил режим, больше не ждем
         old = self.mode_value
         self.mode_value = value
         if value == "Адаптивный" and old != "Адаптивный":
@@ -623,7 +642,7 @@ class App:
             self._draw()
 
     def load(self, ticker=None):
-        #читает акцию, считает сигналы и начинает с первой свечи; False, если не вышло
+        #грузит акцию и сигналы, false если не вышло
         ticker = ticker or self.ticker
         self.pause()
         try:
@@ -649,7 +668,10 @@ class App:
         for t, (_, label) in self.cards.items():
             if not (data.DATA_DIR / f"{t}.csv").exists():
                 continue
-            close = data.load(t)["Close"]
+            try:
+                close = data.load(t)["Close"]
+            except ValueError:  #битый файл, ошибку покажет выбор акции
+                continue
             change = (close.iloc[-1] / close.iloc[0] - 1) * 100
             color = self.c["green"] if change >= 0 else self.c["red"]
             label.configure(text=f"{change:+.1f} %", text_color=color)
@@ -676,7 +698,7 @@ class App:
         self.equity.append(self.acc.equity(price))
 
     def _start_text(self):
-        #на паузе посреди истории кнопка «Старт» называется «Продолжить»
+        #на паузе кнопка называется продолжить
         paused = self.df is not None and 0 < self.i < len(self.df) - 1 and not self.running
         return "Продолжить" if paused else "Старт"
 
@@ -685,21 +707,26 @@ class App:
             self.load()
             return
         if not self.running:
+            if not self.waiting and self._offer():
+                return  #сигнал на текущей свече, сначала решение
             self.running = True
-            self.waiting = False
             self.start_btn.configure(text=self._start_text())
             self._tick()
+
+    def _offer(self):
+        #полуавто: на сигнале стоп и ждем решения
+        if self.mode_value != "Полуавто" or self._signal() == 0:
+            return False
+        self.pause()
+        self.waiting = True
+        side = "BUY" if self._signal() == 1 else "SELL"
+        self.set_status(f"Бот предлагает сделку. Нажмите {side} или «Шаг», чтобы пропустить")
+        return True
 
     def _tick(self):
         if not self.running:
             return
-        if not self.step():
-            return
-        if self.mode_value == "Полуавто" and self._signal() != 0:
-            self.pause()  # бот предлагает сделку и ждёт решения
-            self.waiting = True
-            side = "BUY" if self._signal() == 1 else "SELL"
-            self.set_status(f"Бот предлагает сделку. Нажмите {side} или «Шаг», чтобы пропустить")
+        if not self.step() or self.waiting:
             return
         self.job = self.root.after(int(self.delay.get()), self._tick)
 
@@ -711,7 +738,8 @@ class App:
         self.start_btn.configure(text=self._start_text())
 
     def step(self):
-        self.waiting = False  #«Шаг» на сигнале значит пропустить его
+        skipped = self.waiting  #шаг на сигнале его пропускает
+        self.waiting = False
         if self.df is None:
             return False
         if self.i >= len(self.df) - 1:
@@ -725,11 +753,16 @@ class App:
         self.i += 1
         self._enter_bar()
         self._refresh()
+        if not self._offer() and skipped:
+            self.set_status("Сигнал пропущен")
         return True
 
     def manual(self, side):
         #buy sell
         if self.df is None:
+            return
+        if self.i == len(self.df) - 1:
+            self.set_status("История закончилась, сделки больше не принимаются")
             return
         date = self.df.index[self.i]
         price = self.df["Close"].iloc[self.i]
@@ -750,7 +783,8 @@ class App:
             self.set_status(f"Продано {trade['Акций']} {self.ticker} по {money(price)}")
         self.equity[-1] = self.acc.equity(price)
         self._refresh()
-        if self.waiting:  #пользователь последовал сигналу: прокрутка идет дальше сама
+        if self.waiting:  #сделал как бот сказал, едем дальше
+            self.waiting = False
             self.start()
 
     def _choice_text(self):
@@ -770,7 +804,7 @@ class App:
 
     #рисовка
     def _refresh(self):
-        #обновить все окно на текущей свече
+        #обновить все
         if self.df is None:
             return
         price = self.df["Close"].iloc[self.i]
@@ -803,7 +837,7 @@ class App:
         self.h_stats["Дата"].configure(text=f"{df.index[i]:%d.%m.%Y}")
 
     def _refresh_signal(self, price):
-        #режим бота, сигнал и размер ордера
+        #режим, сигнал, ордер
         c, df, i, acc = self.c, self.df, self.i, self.acc
         semi = self.mode_value == "Полуавто"
         if semi:
@@ -821,13 +855,19 @@ class App:
             else:
                 self.mode_hint.configure(text="Бот торгует сам. BUY и SELL можно нажать вручную.")
             s = int(df["Signal"].iloc[i])
-            done = any(t["Дата"] == df.index[i] and t["Кто"] == "Бот" for t in acc.trades)
+            action = "Покупка" if s == 1 else "Продажа"
+            done = any(t["Дата"] == df.index[i] and t["Кто"] == "Бот" and t["Действие"] == action
+                       for t in acc.trades)
             if s == 0:
                 hint = "сигнала нет"
             elif done:
                 hint = "бот исполнил сигнал"
+            elif s == 1 and acc.shares:
+                hint = "пропущен: позиция уже открыта"
+            elif s == -1 and not acc.shares:
+                hint = "пропущен: позиция уже закрыта"
             else:
-                hint = "пропущен: позиция уже " + ("открыта" if s == 1 else "закрыта")
+                hint = "не исполнен"
         self.choice_label.configure(text=self._choice_text())
         texts = {1: "BUY", -1: "SELL", 0: "нет"}
         colors = {1: c["green"], -1: c["red"], 0: c["muted"]}
@@ -879,10 +919,10 @@ class App:
 
     def _draw(self):
         c, df, i = self.c, self.df, self.i
-        w = df.iloc[max(0, i - self.window + 1): i + 1]  # видимые свечи
+        w = df.iloc[max(0, i - self.window + 1): i + 1]  #видимые свечи
         style = chart_style(c)
         self.fig.clear()
-        osc = [col for col in INDICATORS if col in df]  # RSI, Стохастик или MACD
+        osc = [col for col in INDICATORS if col in df]  #rsi, стохастик или macd
         ratios = [4, 1.2, 1] if osc else [4, 1]
         gs = self.fig.add_gridspec(len(ratios), 1, height_ratios=ratios, hspace=0.04)
         ax = self.fig.add_subplot(gs[0], style=style)
@@ -929,7 +969,7 @@ class App:
         mpf.plot(w, ax=ax, volume=ax_vol, type="candle", xrotation=0,
                  datetime_format="%d.%m.%y", ylabel="", ylabel_lower="", **extra)
 
-        #линия и метка текущей цены
+        #линия цены
         price = w["Close"].iloc[-1]
         color = c["green"] if price >= w["Open"].iloc[-1] else c["red"]
         ax.axhline(price, color=color, lw=0.8, ls="--")
@@ -982,7 +1022,7 @@ class App:
     def _compared(self, value):
         table, errors = value
         if errors:
-            messagebox.showwarning("Не все акции загружены", "\n".join(errors), parent=self.root)
+            messagebox.showwarning("Сравнение", "\n".join(errors), parent=self.root)
         if table.empty:
             self.set_status("Сравнение: нет данных ни по одной акции")
             return
@@ -990,7 +1030,9 @@ class App:
         self._fill_compare(table)
         self._update_cards()
         self.tabs.set("Сравнение стратегий")
-        self.set_status(f"Сравнение готово: {len(table)} строк, сохранено в results.csv")
+        saved = not any(e.startswith("results.csv") for e in errors)
+        self.set_status(f"Сравнение готово: {len(table)} строк"
+                        + (", сохранено в results.csv" if saved else ", results.csv не сохранён"))
 
     def _fill_compare(self, table):
         self.compare_tree.delete(*self.compare_tree.get_children())
@@ -1002,7 +1044,7 @@ def run():
     root = ctk.CTk()
     root.geometry("1500x900")
     root.minsize(1250, 800)
-    #ошибки в окне входа показываем окном, у exe нет консоли (App потом ставит свой обработчик)
+    #ошибки окном, у exe нет консоли
     root.report_callback_exception = lambda *e: messagebox.showerror("Ошибка", str(e[1]), parent=root)
     LoginWindow(root, lambda user: App(root, user))
     root.mainloop()
