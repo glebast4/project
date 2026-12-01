@@ -10,7 +10,6 @@ import matplotlib.pyplot as plt
 import mplfinance as mpf
 import numpy as np
 import pandas as pd
-import requests
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.ticker import FuncFormatter
 
@@ -220,10 +219,12 @@ class App:
         self.last_table = None    #последняя таблица сравнения
         self.status_text = ""
         self.running = False
+        self.waiting = False      #бот в полуавто остановился на сигнале и ждет решения
         self.job = None
         self.jobs = queue.Queue()
 
         self._build()
+        self._update_cards()  #изменение цены за период на плитках, считается один раз
         self.root.after(100, self._poll)
         self.root.after(200, self.load)
 
@@ -354,6 +355,9 @@ class App:
             b = self.button(play, text, command)
             b.pack(side="left", padx=(0, 6))
             Tooltip(b, hint)
+            if text == "Старт":
+                self.start_btn = b
+        self.start_btn.configure(text=self._start_text())
         self.label(play, "Задержка", 11, c["muted"]).pack(side="left", padx=(14, 6))
         self.delay = ctk.CTkSlider(play, from_=20, to=1000, number_of_steps=49, width=160,
                                    button_color=c["accent"], button_hover_color=c["accent"],
@@ -562,11 +566,7 @@ class App:
         self.root.after(100, self._poll)
 
     def _error(self, e):
-        if isinstance(e, requests.RequestException):
-            text = (f"Ошибка сети ({type(e).__name__}). Проверьте интернет. "
-                    "Ранее скачанные акции открываются без него.")
-        else:
-            text = str(e) or type(e).__name__
+        text = str(e) or type(e).__name__
         self.pause()
         self.set_status("Ошибка: " + text)
         messagebox.showerror("Ошибка", text, parent=self.root)
@@ -576,11 +576,11 @@ class App:
         self.status.configure(text=text)
 
     def select_ticker(self, ticker):
-        self.ticker = ticker
+        if not self.load(ticker):
+            return  #файла нет: остаемся на прежней акции
         for t, (card, _) in self.cards.items():
             card.configure(fg_color=self.c["panel2"] if t == ticker else self.c["panel"],
                            border_color=self.c["accent"] if t == ticker else self.c["border"])
-        self.load()
 
     def _on_strategy(self, name):
         self.strategy = name
@@ -591,6 +591,7 @@ class App:
         self.load()
 
     def _on_mode(self, value):
+        self.waiting = False  #сменил режим: ручная сделка больше не продолжает прокрутку
         old = self.mode_value
         self.mode_value = value
         if value == "Адаптивный" and old != "Адаптивный":
@@ -621,35 +622,28 @@ class App:
         if self.df is not None:
             self._draw()
 
-    def load(self):
+    def load(self, ticker=None):
+        #читает акцию, считает сигналы и начинает с первой свечи; False, если не вышло
+        ticker = ticker or self.ticker
         self.pause()
         try:
             params = self._read_params()
+            df = strategies.apply(self.strategy, data.load(ticker), params)
         except ValueError as e:
             self._error(e)
-            return
-        ticker, name = self.ticker, self.strategy
-        self.set_status(f"Загрузка {ticker}...")
-
-        def work():
-            df = data.load(ticker)
-            return ticker, name, params, strategies.apply(name, df, params)
-        self._background(work, self._loaded)
-
-    def _loaded(self, value):
-        ticker, name, params, df = value
-        if ticker != self.ticker or name != self.strategy:
-            return
-        self.params, self.df = params, df
+            return False
+        self.ticker, self.params, self.df = ticker, params, df
         self.acc = backtest.Account()
         self.equity = []
         self.i = 0
+        self.waiting = False
+        self.start_btn.configure(text=self._start_text())
         self._enter_bar()
         first, last = self.df.index[0], self.df.index[-1]
         self.set_status(f"{ticker}: {len(self.df)} свечей, {first:%d.%m.%Y} - {last:%d.%m.%Y}. "
                         "Нажмите «Старт» или «Шаг»")
-        self._update_cards()
         self._refresh()
+        return True
 
     def _update_cards(self):
         for t, (_, label) in self.cards.items():
@@ -681,12 +675,19 @@ class App:
             self.acc.sell(date, price, action="Закрытие")
         self.equity.append(self.acc.equity(price))
 
+    def _start_text(self):
+        #на паузе посреди истории кнопка «Старт» называется «Продолжить»
+        paused = self.df is not None and 0 < self.i < len(self.df) - 1 and not self.running
+        return "Продолжить" if paused else "Старт"
+
     def start(self):
         if self.df is None:
             self.load()
             return
         if not self.running:
             self.running = True
+            self.waiting = False
+            self.start_btn.configure(text=self._start_text())
             self._tick()
 
     def _tick(self):
@@ -696,6 +697,7 @@ class App:
             return
         if self.mode_value == "Полуавто" and self._signal() != 0:
             self.pause()  # бот предлагает сделку и ждёт решения
+            self.waiting = True
             side = "BUY" if self._signal() == 1 else "SELL"
             self.set_status(f"Бот предлагает сделку. Нажмите {side} или «Шаг», чтобы пропустить")
             return
@@ -706,8 +708,10 @@ class App:
         if self.job:
             self.root.after_cancel(self.job)
             self.job = None
+        self.start_btn.configure(text=self._start_text())
 
     def step(self):
+        self.waiting = False  #«Шаг» на сигнале значит пропустить его
         if self.df is None:
             return False
         if self.i >= len(self.df) - 1:
@@ -746,6 +750,8 @@ class App:
             self.set_status(f"Продано {trade['Акций']} {self.ticker} по {money(price)}")
         self.equity[-1] = self.acc.equity(price)
         self._refresh()
+        if self.waiting:  #пользователь последовал сигналу: прокрутка идет дальше сама
+            self.start()
 
     def _choice_text(self):
         if self.strategy != "Адаптивная" or "Выбор" not in self.df:

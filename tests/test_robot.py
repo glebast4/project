@@ -136,75 +136,13 @@ def test_bot_step_by_step_equals_backtest():
     assert acc.cash == pytest.approx(result["Equity"].iloc[-1])
 
 
-def test_moex_pages_are_joined(monkeypatch, tmp_path):
-    pages = [[["2024-01-02 00:00:00", 1, 2, 0.5, 1.5, 10], ["2024-01-03 00:00:00", 2, 3, 1, 2.5, 20]],
-             [["2024-01-04 00:00:00", 3, 4, 2, 3.5, 30]],
-             []]
-    starts = []
-
-    class FakeSession:
-        def get(self, url, params, **kwargs):
-            starts.append(params["start"])
-            page = pages[len(starts) - 1]
-
-            class Resp:
-                def raise_for_status(self):
-                    pass
-
-                def json(self):
-                    return {"candles": {"data": page}}
-            return Resp()
-
-    monkeypatch.setattr(data, "_session", lambda use_proxy=False: FakeSession())
+def test_load_reads_csv_from_data_folder(monkeypatch, tmp_path):
+    candles([1.0, 2.0, 3.0]).to_csv(tmp_path / "SBER.csv")
     monkeypatch.setattr(data, "DATA_DIR", tmp_path)
     df = data.load("SBER")
-    assert starts == [0, 2, 3]
-    assert list(df["Close"]) == [1.5, 2.5, 3.5]
-    assert list(df.columns) == data.COLUMNS and df.index.is_monotonic_increasing
-    assert (tmp_path / "SBER.csv").exists() and not list(tmp_path.glob("*.tmp"))
-    assert data.load("SBER")["Close"].tolist() == [1.5, 2.5, 3.5] and len(starts) == 3
-
-
-def test_moex_falls_back_to_proxy(monkeypatch, tmp_path):
-    calls = []
-
-    class Resp:
-        def __init__(self, page):
-            self.page = page
-
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {"candles": {"data": self.page}}
-
-    class FakeSession:
-        def __init__(self, use_proxy=False):
-            self.use_proxy = use_proxy
-
-        def get(self, url, params, **kwargs):
-            calls.append(self.use_proxy)
-            if not self.use_proxy:
-                raise data.requests.ConnectionError("напрямую закрыто")
-            return Resp([["2024-01-02 00:00:00", 1, 2, 0.5, 1.5, 10]] if params["start"] == 0 else [])
-
-    monkeypatch.setattr(data, "_session", FakeSession)
-    monkeypatch.setattr(data, "DATA_DIR", tmp_path)
-    assert data.load("SBER")["Close"].tolist() == [1.5]
-    assert calls == [False, True, True]
-
-
-def test_broken_write_leaves_no_cache(monkeypatch, tmp_path):
-    def broken_to_csv(self, path, *args, **kwargs):
-        Path(path).write_text("Date,Open,High\n2024-01-02,1")
-        raise OSError("программу закрыли во время записи")
-
-    monkeypatch.setattr(data, "_from_moex", lambda t: candles([1.0, 2.0, 3.0]))
-    monkeypatch.setattr(data, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(pd.DataFrame, "to_csv", broken_to_csv)
-    with pytest.raises(OSError):
-        data.load("SBER")
-    assert not (tmp_path / "SBER.csv").exists()
+    assert list(df["Close"]) == [1.0, 2.0, 3.0] and list(df.columns) == data.COLUMNS
+    with pytest.raises(ValueError, match="положите GAZP.csv в папку data"):
+        data.load("GAZP")
 
 
 def test_max_drawdown():
